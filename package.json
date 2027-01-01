@@ -1,0 +1,16 @@
+{
+  "name": "wechat-sakura-bot",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "独立纯角色扮演微信机器人（官方 ClawBot/iLink 扫码接入，不依赖任何邮箱或用户系统）",
+  "scripts": {
+    "start": "node src/server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "uqr": "^0.1.2"
+  }
+}

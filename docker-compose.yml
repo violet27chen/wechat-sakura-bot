@@ -1,0 +1,14 @@
+# 单个容器即可承载多个独立机器人运行时；
+# 若要「一个用户一个容器」，复制本服务并检查 OWNER_KEY 为不同随机值、映射不同端口与 data 目录。
+services:
+  sakura-bot:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "8788:8788"
+    environment:
+      MODEL_BASE_URL: ${MODEL_BASE_URL:-http://172.16.221.102/v1}
+      MODEL_NAME: ${MODEL_NAME:-GLM-4.7-Flash-Uncensored}
+      # OWNER_KEY: ${OWNER_KEY:-}
+    volumes:
+      - ./data:/app/data
