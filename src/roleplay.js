@@ -28,7 +28,7 @@ const META_INLINE_RE =
   /(Response content plan|Self-Correction|Re-reading strict|Thinking Process|Drafting the response|User input:|Character State:|\(注[:：]|（注[:：]|\(根据用户输入|（根据用户输入|对话模拟助手|對話模擬助手|等等不对|等等不對|本条为示例|完整思考结构|完整思考結構|好了以上是|补充[:：]|補充[:：]|聊天纯属娱乐|聊天純屬娛樂|再聰明的AI|再聪明的AI|\[图片\]|\[圖片\]|\[语音\])/i;
 
 const TRADITIONAL_CHARS =
-  /[這們來愛開關點時過還會現覺飯餓嗎題樣應該讀書東車馬見長風電話語請謝讓認識記錯對誰買錢頭髮臉淚親戀擁觸夢離無論卻總經傷藥醫護機場廚準備營養簡單確選項規則標題連結圖發訊螢盤閒條檢視麼為說聽寫給歡遠處獨屬線兒]/;
+  /[這們來愛開關點時過還會現覺飯餓嗎題樣應該讀書東車馬見長風電話語請謝讓認識記錯對誰買錢頭髮臉淚親戀擁觸夢離無論卻總經傷藥醫護機場廚準備營養簡單確選項規則標題連結圖發訊螢盤閒條檢視麼為說聽寫給歡遠處獨屬線兒輩雙幾歲與從體溫應認節氣無邊際]/;
 
 /** 清洗思考泄漏与元信息；返回 { text, dirty }，dirty 时自动重试 */
 export function cleanRoleplayReply(raw) {
@@ -68,13 +68,14 @@ export function cleanRoleplayReply(raw) {
   const asciiLetters = (s.match(/[A-Za-z]/g) ?? []).length;
   const englishOnlyThinking = chineseCount === 0 && asciiLetters > 40;
   const traditionalHits = (s.match(new RegExp(TRADITIONAL_CHARS.source, 'g')) ?? []).length;
-  return { text: s, dirty: residualMeta || englishOnlyThinking || traditionalHits >= 3 || s.length < 2 };
+  return { text: s, dirty: residualMeta || englishOnlyThinking || traditionalHits >= 1 || s.length < 2 };
 }
 
 const TEMPS = [0.7, 0.6, 0.5];
 
-export async function generateRoleplayReply(history, userText, { baseUrl, model, signal }) {
+export async function generateRoleplayReply(history, userText, { baseUrl, model, signal, systemPrompt }) {
   const turns = [...history.slice(-40), { role: 'user', content: userText }];
+  const system = typeof systemPrompt === 'string' && systemPrompt.trim() ? systemPrompt : ROLEPLAY_SYSTEM_PROMPT;
   for (let attempt = 0; attempt < TEMPS.length; attempt++) {
     if (signal?.aborted) return null;
     let res;
@@ -84,7 +85,7 @@ export async function generateRoleplayReply(history, userText, { baseUrl, model,
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           model,
-          messages: [{ role: 'system', content: ROLEPLAY_SYSTEM_PROMPT }, ...turns],
+          messages: [{ role: 'system', content: system }, ...turns],
           // 纯聊天：不传 tools
           max_tokens: 500,
           temperature: TEMPS[attempt],

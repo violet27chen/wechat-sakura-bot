@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createStore } from './store.js';
 import { createRuntimes } from './runtime.js';
+import { ROLEPLAY_SYSTEM_PROMPT } from './roleplay.js';
 import { createQrManager } from './qr.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -81,6 +82,34 @@ const server = import('node:http').then(({ createServer }) =>
       }
       if (req.method === 'GET' && p === '/api/summary') return send(res, 200, runtimes.summary(owner));
       if (req.method === 'GET' && p === '/api/connections') return send(res, 200, { containers: runtimes.list(owner) });
+
+      // 网页提示词管理：全局自定义 + 单容器覆盖，按 owner 隔离
+      const globalPromptView = () => {
+        const custom = store.getGlobalPrompt(owner);
+        return {
+          system: custom?.system ?? ROLEPLAY_SYSTEM_PROMPT,
+          defaultSystem: ROLEPLAY_SYSTEM_PROMPT,
+          custom: Boolean(custom),
+          updatedAt: custom?.updatedAt ?? null,
+        };
+      };
+      const MAX_PROMPT_LEN = 8000;
+      const parsePrompt = (body) => {
+        const raw = body?.system;
+        if (raw !== undefined && raw !== null && typeof raw !== 'string') throw new Error('提示词必须是文本');
+        const text = typeof raw === 'string' ? raw.trim() : '';
+        if (text.length > MAX_PROMPT_LEN) throw new Error(`提示词不能超过 ${MAX_PROMPT_LEN} 字`);
+        return text;
+      };
+      if (p === '/api/prompt') {
+        if (req.method === 'GET') return send(res, 200, globalPromptView());
+        if (req.method === 'POST') {
+          const body = await readJson(req);
+          store.setGlobalPrompt(owner, parsePrompt(body));
+          return send(res, 200, globalPromptView());
+        }
+      }
+
       if (p.startsWith('/api/connections/')) {
         const parts = p.split('/');
         const id = parts[3];
@@ -105,6 +134,18 @@ const server = import('node:http').then(({ createServer }) =>
           const body = await readJson(req);
           store.upsert({ id, name: String(body.name ?? '').trim().slice(0, 60) || '间桐樱' });
           return send(res, 200, { ok: true });
+        }
+        if (action === 'prompt') {
+          const view = () => {
+            const eff = store.effectivePrompt(id, owner);
+            return { ...eff, custom: eff.scope !== 'default', defaultSystem: ROLEPLAY_SYSTEM_PROMPT };
+          };
+          if (req.method === 'GET') return send(res, 200, view());
+          if (req.method === 'POST') {
+            const body = await readJson(req);
+            store.setBotPrompt(id, parsePrompt(body));
+            return send(res, 200, view());
+          }
         }
       }
       return send(res, 404, { error: 'Not Found' });

@@ -31,6 +31,7 @@ export function createRuntimes(store, modelConfig) {
       startupMs: rt?.startupMs ?? null,
       readyMs: rt?.connectedAt != null ? Math.max(0, rt.connectedAt - rt.startedAt) : null,
       messagesHandled: rt?.messagesHandled ?? 0,
+      promptScope: store.effectivePrompt(row.id, row.ownerHash).scope,
       lastError: rt?.lastError ?? null,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
@@ -102,7 +103,12 @@ export function createRuntimes(store, modelConfig) {
     let answer = null;
     let failure = null;
     try {
-      answer = await generateRoleplayReply(session.history, promptText, { ...modelConfig, signal: ac.signal });
+      const prompt = store.effectivePrompt(rt.id, rt.ownerHash);
+      answer = await generateRoleplayReply(session.history, promptText, {
+        ...modelConfig,
+        signal: ac.signal,
+        systemPrompt: prompt.system,
+      });
     } catch (err) {
       if (!ac.signal.aborted) failure = String(err?.message ?? err);
     } finally {
@@ -234,6 +240,7 @@ export function createRuntimes(store, modelConfig) {
     const rt = {
       id: row.id,
       botId: row.botId,
+      ownerHash: row.ownerHash,
       token: row.token,
       baseUrl: row.baseUrl || ILINK_BASE,
       startedAt: Date.now(),

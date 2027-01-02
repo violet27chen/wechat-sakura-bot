@@ -29,6 +29,15 @@
     .tag.off { background:#f3f4f6; color:#6b7280; }
     .small { font-size:12px; color:#9ca3af; }
     .hide { display:none !important; }
+    textarea { width:100%; min-height:210px; border:1px solid #d1d5db; border-radius:10px; padding:12px; font-size:13.5px; line-height:1.65; font-family:inherit; resize:vertical; color:#1f2937; }
+    textarea:focus { outline:2px solid rgba(7,193,96,.25); border-color:#07c160; }
+    .prompt-head { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
+    .prompt-head .title { font-weight:600; }
+    .chip { font-size:12px; padding:3px 9px; border-radius:999px; background:#ecfdf5; color:#047857; }
+    .chip.global { background:#eff6ff; color:#1d4ed8; }
+    .prompt-actions { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:10px; }
+    .toast { font-size:12.5px; color:#047857; }
+    .btn.mini { padding:6px 10px; font-size:12.5px; font-weight:500; }
   </style>
 </head>
 <body>
@@ -69,7 +78,24 @@
     <div style="font-weight:600;margin-bottom:10px">已接入的机器人容器</div>
     <div id="botList"><div class="small">还没有接入，点击上方「扫码接入」</div></div>
   </section>
-  <p class="small">提示：接入密钥仅保存在本浏览器（localStorage），服务端只存哈希，用来隔离不同人的机器人。发「清空上下文」或 /new 可重置对话。</p>
+
+  <section class="card" id="promptCard">
+    <div class="prompt-head">
+      <div class="title">角色提示词</div>
+      <span class="chip" id="promptScope">默认</span>
+      <button class="btn ghost mini hide" id="backGlobal">切回全局</button>
+    </div>
+    <div class="small" id="promptTarget" style="margin-bottom:10px">全局提示词：所有容器默认使用；点击上方容器的「提示词」可为单个机器人单独定制</div>
+    <textarea id="promptText" spellcheck="false" placeholder="在这里编写角色提示词，保存后下一条微信消息立即生效"></textarea>
+    <div class="prompt-actions">
+      <button class="btn" id="savePrompt">保存提示词</button>
+      <button class="btn ghost" id="resetPrompt">恢复默认</button>
+      <span class="small" id="promptCount">0 字</span>
+      <span class="toast" id="promptToast"></span>
+    </div>
+  </section>
+
+  <p class="small">提示：接入密钥仅保存在本浏览器（localStorage），服务端只存哈希，用来隔离不同人的机器人。发「清空上下文」或 /new 可重置对话。修改提示词后下一条消息立即生效，不会改动已有对话历史。</p>
 </div>
 
 <script>
@@ -97,12 +123,14 @@ async function refreshBots() {
         <div style="font-weight:600">${c.name || '间桐樱'} <span class="small">#${c.id.slice(0,8)}</span></div>
         <div class="small">已处理 ${c.messagesHandled} 条${c.lastError ? ' · ' + c.lastError : ''}</div>
       </div>
-      <div style="display:flex;gap:6px;align-items:center">
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
         <span class="tag ${c.online ? '' : 'off'}">${c.online ? '在线' : (c.running ? '连接中' : '已停止')}</span>
+        <button class="btn ghost" data-prompt="${c.id}">提示词</button>
         <button class="btn ghost" data-stop="${c.id}">${c.running ? '停止' : '启动'}</button>
         <button class="btn ghost" data-del="${c.id}">删除</button>
       </div>
     </div>`).join('');
+  box.querySelectorAll('[data-prompt]').forEach(b => b.onclick = () => loadPrompt(b.dataset.prompt));
   box.querySelectorAll('[data-stop]').forEach(b => b.onclick = async () => {
     const c = containers.find(x => x.id === b.dataset.stop);
     await api(`/api/connections/${c.id}/${c.running ? 'stop' : 'start'}`, { method: 'POST' });
@@ -163,7 +191,53 @@ $('submitCode').onclick = async () => {
   try { current = await api('/api/qr/' + current.sessionId + '/verifycode', { method: 'POST', body: JSON.stringify({ code: $('verifyCode').value }) }); }
   catch (e) { $('qrErr').textContent = e.message; }
 };
+
+let promptTarget = 'global';
+const promptPath = () => promptTarget === 'global' ? '/api/prompt' : `/api/connections/${promptTarget}/prompt`;
+function promptToast(msg) { $('promptToast').textContent = msg; setTimeout(() => { if ($('promptToast').textContent === msg) $('promptToast').textContent = ''; }, 3500); }
+function updatePromptCount() { $('promptCount').textContent = $('promptText').value.length + ' 字'; }
+$('promptText').addEventListener('input', updatePromptCount);
+
+async function loadPrompt(target = 'global') {
+  promptTarget = target;
+  try {
+    const d = await api(promptPath());
+    $('promptText').value = d.system || '';
+    $('promptText').dataset.default = d.defaultSystem || '';
+    const isGlobal = target === 'global';
+    const scope = d.scope || (d.custom ? 'custom' : 'default');
+    $('promptScope').textContent = scope === 'bot' ? '容器专属' : (scope === 'global' ? '全局自定义' : '内置默认');
+    $('promptScope').className = 'chip' + (isGlobal ? ' global' : '');
+    $('promptTarget').textContent = isGlobal
+      ? '全局提示词：所有容器默认使用；点击上方容器的「提示词」可为单个机器人单独定制'
+      : `正在编辑容器 #${target.slice(0, 8)} 的专属提示词；保存后仅影响这个容器`;
+    $('backGlobal').classList.toggle('hide', isGlobal);
+    $('resetPrompt').textContent = isGlobal ? '恢复内置默认' : '清除容器覆盖';
+    updatePromptCount();
+    promptToast('');
+  } catch (e) { promptToast('读取失败：' + e.message); }
+}
+
+$('savePrompt').onclick = async () => {
+  try {
+    await api(promptPath(), { method: 'POST', body: JSON.stringify({ system: $('promptText').value }) });
+    await loadPrompt(promptTarget);
+    refreshBots();
+    promptToast('已保存，下一条消息立即生效');
+  } catch (e) { promptToast('保存失败：' + e.message); }
+};
+$('resetPrompt').onclick = async () => {
+  try {
+    await api(promptPath(), { method: 'POST', body: JSON.stringify({ system: '' }) });
+    await loadPrompt(promptTarget);
+    refreshBots();
+    promptToast(promptTarget === 'global' ? '已恢复内置默认提示词' : '已清除容器覆盖，跟随全局提示词');
+  } catch (e) { promptToast('操作失败：' + e.message); }
+};
+$('backGlobal').onclick = () => loadPrompt('global');
+
 refreshBots();
+loadPrompt('global');
 </script>
 </body>
 </html>
